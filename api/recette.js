@@ -15,6 +15,36 @@ function cheminRecette(entree) {
   return m ? m[1] : null;
 }
 
+const UA = { "User-Agent": "Mozilla/5.0 (compatible; MenuCongelateur/1.0)", "Accept-Language": "fr-FR,fr;q=0.9" };
+const hoteJow = url => { try { return /(^|\.)jow\.(com|fr)$/.test(new URL(url).hostname); } catch (e) { return false; } };
+
+// Accepte un lien jow.com/…/recipes/… ou un lien de partage de l'appli (app.jow.com/…?recipeId=…)
+async function resoudre(entree) {
+  const direct = cheminRecette(entree);
+  if (direct) return direct;
+  let u;
+  try { u = new URL(entree.trim()); } catch (e) { return null; }
+  if (u.protocol !== "https:" || u.hostname !== "app.jow.com") return null;
+  let cur = u.toString();
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(cur, { redirect: "manual", headers: UA });
+    const loc = r.headers.get("location");
+    if (loc) {
+      cur = new URL(loc, cur).toString();
+      const c = cheminRecette(cur);
+      if (c) return c;
+      if (!hoteJow(cur)) break;
+      continue;
+    }
+    const html = await r.text();
+    const m = html.match(/https:\/\/(?:www\.)?jow\.com\/(?:[a-z]{2}\/)?recipes\/[a-z0-9-]+/i);
+    if (m) return cheminRecette(m[0]);
+    break;
+  }
+  const id = u.searchParams.get("recipeId");
+  return id && /^[a-f0-9]{24}$/i.test(id) ? "/fr/recipes/" + id : null;
+}
+
 function analyser(html) {
   const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
   const titre = h1 ? decode(h1[1].replace(/<[^>]+>/g, "").trim()) : "";
@@ -41,16 +71,14 @@ function analyser(html) {
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  const chemin = cheminRecette(String((req.query && req.query.url) || ""));
+  let chemin = null;
+  try { chemin = await resoudre(String((req.query && req.query.url) || "")); } catch (e) { chemin = null; }
   if (!chemin) {
-    res.status(400).json({ erreur: "Lien non reconnu : il faut le lien d'une recette jow.com (…/recipes/…)." });
+    res.status(400).json({ erreur: "Lien non reconnu ou bloqué par Jow. Essaie l'adresse de la recette ouverte sur jow.com (…/recipes/…)." });
     return;
   }
   try {
-    const r = await fetch("https://jow.com" + chemin + "/print", {
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; MenuCongelateur/1.0)", "Accept-Language": "fr-FR,fr;q=0.9" },
-      redirect: "follow"
-    });
+    const r = await fetch("https://jow.com" + chemin + "/print", { headers: UA, redirect: "follow" });
     if (!r.ok) { res.status(502).json({ erreur: "Jow a répondu " + r.status + "." }); return; }
     const out = analyser(await r.text());
     if (!out.ingredients.length) { res.status(422).json({ erreur: "Aucun ingrédient trouvé : la page de Jow a peut-être changé." }); return; }
@@ -62,3 +90,4 @@ module.exports = async (req, res) => {
 };
 module.exports._analyser = analyser;
 module.exports._chemin = cheminRecette;
+module.exports._resoudre = resoudre;
