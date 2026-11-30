@@ -131,7 +131,7 @@ $("verif").onclick = () => {
     else if (r.length) { maybe++; html += `<li class="maybe">${esc(l)}<small>Dans ton congélateur, à confirmer : ${liste}</small></li>`; }
     else { achats.push(l); html += `<li class="buy">${esc(l)}<small>À acheter</small></li>`; }
   }
-  $("res").innerHTML = `<div class="bilan">${ok} déjà au congélateur${maybe ? ", " + maybe + " à confirmer" : ""}, ${achats.length} à acheter</div><ul class="liste">${html}</ul>` +
+  $("res").innerHTML = `<div class="bilan">${ok} déjà au congélateur${maybe ? ", " + maybe + " à confirmer" : ""}, ${achats.length} à acheter</div><ul class="liste">${html}</ul><div class="note">${stock().length} produit${stock().length > 1 ? "s" : ""} lu${stock().length > 1 ? "s" : ""} dans ton congélateur (liste complète dans l’onglet Congélateur).</div>` +
     (achats.length ? '<button class="ghost" id="copie">Copier la liste à acheter</button>' : "");
   const c = $("copie");
   if (c) c.onclick = async () => { try { await navigator.clipboard.writeText(achats.join("\n")); c.textContent = "Liste copiée"; } catch (e) { c.textContent = "Copie impossible"; } };
