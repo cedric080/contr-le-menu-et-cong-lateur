@@ -82,12 +82,8 @@ function parJsonLd(html) {
   return [];
 }
 
-// 3. Données internes de la page (Next.js)
-function parNextData(html) {
-  const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
-  if (!m) return [];
-  let j;
-  try { j = JSON.parse(m[1]); } catch (e) { return []; }
+// Cherche une liste d'ingrédients (« constituents » / « ingredients ») dans des données JSON
+function ingredientsDansJson(j) {
   const trouves = [];
   (function marcher(o, profondeur) {
     if (!o || typeof o !== "object" || profondeur > 12 || trouves.length) return;
@@ -106,6 +102,24 @@ function parNextData(html) {
     }
   })(j, 0);
   return trouves;
+}
+
+// 3. Données internes de la page (Next.js)
+function parNextData(html) {
+  const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+  if (!m) return [];
+  try { return ingredientsDansJson(JSON.parse(m[1])); } catch (e) { return []; }
+}
+
+// Essai direct par l'identifiant de recette des liens de partage de l'appli (non vérifié : peut échouer)
+async function parApi(id) {
+  try {
+    const r = await fetch("https://api.jow.fr/public/recipe/" + id, { headers: { ...UA, Accept: "application/json" } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const ingredients = ingredientsDansJson(j);
+    return ingredients.length ? { titre: String(j.title || j.name || ""), portions: "", ingredients } : null;
+  } catch (e) { return null; }
 }
 
 // 4. Dernier recours : le texte de la page entre « Ingrédients » et « Ustensiles »
@@ -138,6 +152,14 @@ function analyser(html) {
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
+  try {
+    const u0 = new URL(nettoyer(String((req.query && req.query.url) || "")));
+    const mid = u0.hostname === "app.jow.com" ? u0.searchParams.get("recipeId") : null;
+    if (mid && /^[a-f0-9]{24}$/i.test(mid)) {
+      const viaApi = await parApi(mid);
+      if (viaApi) { res.setHeader("Cache-Control", "s-maxage=86400"); res.status(200).json(viaApi); return; }
+    }
+  } catch (e) {}
   let chemin = null;
   try { chemin = await resoudre(String((req.query && req.query.url) || "")); } catch (e) { chemin = null; }
   if (!chemin) {
