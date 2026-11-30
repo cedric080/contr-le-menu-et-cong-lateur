@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Menu et congélateur</title>
+<style>
+:root{--bg:#e9f2f5;--card:#fff;--ink:#12303f;--soft:#5b7684;--line:#cfdfe5;--ok:#13795b;--okbg:#dff3ea;--maybe:#8a6100;--maybebg:#fff0c9;--buy:#b63a26;--buybg:#fde4df;--acc:#12303f}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1d25;--card:#162a35;--ink:#e6f1f5;--soft:#92aebb;--line:#27414e;--ok:#6fd3ae;--okbg:#14392e;--maybe:#f0c562;--maybebg:#3a2f10;--buy:#ff9a86;--buybg:#401d17;--acc:#e6f1f5}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:8px 0 4px;letter-spacing:-.01em}
+p.sub{margin:0 0 16px;color:var(--soft)}
+nav{display:flex;gap:6px;background:var(--line);padding:4px;border-radius:12px;margin-bottom:16px}
+nav button{flex:1;border:0;background:none;color:var(--soft);font:inherit;font-weight:600;padding:10px;border-radius:9px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--card);color:var(--ink)}
+section{display:none}section.on{display:block}
+label{display:block;font-weight:600;margin:14px 0 6px}
+textarea,input{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+textarea{min-height:170px;resize:vertical}
+button.main{margin-top:12px;width:100%;border:0;border-radius:12px;background:var(--acc);color:var(--bg);font:inherit;font-weight:700;padding:13px;cursor:pointer}
+button.ghost{margin-top:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;padding:10px 14px;border-radius:10px;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #3b9dc4;outline-offset:2px}
+.bilan{font-size:1.15rem;font-weight:700;margin:20px 0 10px}
+.liste{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.liste li{background:var(--card);border-radius:12px;padding:10px 12px;border-left:6px solid var(--line)}
+.liste li.ok{border-color:var(--ok)}.liste li.maybe{border-color:var(--maybe)}.liste li.buy{border-color:var(--buy)}
+.liste small{display:block;margin-top:2px}
+.ok small{color:var(--ok)}.maybe small{color:var(--maybe)}.buy small{color:var(--buy)}
+.note{background:var(--card);border-radius:12px;padding:12px;color:var(--soft);font-size:.92rem;margin-top:12px}
+.stock{columns:1;margin:10px 0 0;padding-left:18px}
+#etat{margin-top:10px;min-height:1.4em;color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+<h1>Mon menu, mon congélateur</h1>
+<p class="sub">Colle les ingrédients d’un menu Jow : je te dis ce que tu as déjà.</p>
+<nav role="tablist">
+  <button role="tab" id="t1" aria-selected="true" data-t="menu">Menu</button>
+  <button role="tab" id="t2" aria-selected="false" data-t="frigo">Congélateur</button>
+</nav>
+
+<section id="menu" class="on">
+  <label for="lien">Lien d’une recette Jow</label>
+  <input id="lien" type="url" inputmode="url" placeholder="https://jow.com/fr/recipes/…">
+  <button class="ghost" id="btnlien" type="button">Ajouter la recette</button>
+  <div id="etatlien" role="status" style="color:var(--soft);min-height:1.4em;margin-top:6px"></div>
+  <label for="ing">Ingrédients du menu (un par ligne)</label>
+  <input type="file" id="photo" accept="image/*" multiple hidden>
+  <button class="ghost" id="btnphoto" type="button">Importer une ou plusieurs captures de Jow</button>
+  <div id="ocr" role="status" style="color:var(--soft);min-height:1.4em;margin-top:6px"></div>
+  <textarea id="ing" placeholder="2 cuisses de poulet&#10;400 g d’épinards&#10;1 gousse d’ail&#10;…"></textarea>
+  <button class="main" id="verif">Vérifier mon congélateur</button>
+  <div id="res"></div>
+</section>
+
+<section id="frigo">
+  <label for="prenom">Mon prénom (comme dans l’appli congélateur)</label>
+  <input id="prenom" autocomplete="given-name">
+  <button class="main" id="charger">Charger depuis mon appli congélateur</button>
+  <div id="etat" role="status"></div>
+  <label for="manuel">Produits ajoutés à la main (un par ligne)</label>
+  <textarea id="manuel" placeholder="Purée de carottes 500 g&#10;Steaks hachés"></textarea>
+  <div class="note" id="resume"></div>
+  <ul class="stock" id="stock"></ul>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// Même base Firebase que l’appli congélateur : users/{prénom en minuscules}/items
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC43FC59VNikRTcFnP05PNZ1xTHA5jBtyE",
+  authDomain: "congelateur-fed3a.firebaseapp.com",
+  projectId: "congelateur-fed3a",
+  appId: "1:120905083669:web:7b9d32a389a47bda69971c"
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+let cache = load("cache", []);      // produits venus de l’appli congélateur
+let manuel = load("manuel", "");    // produits tapés à la main
+$("prenom").value = load("prenom", "");
+$("manuel").value = manuel;
+
+const norm = s => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe");
+const STOP = new Set("de du des la le les un une et ou au aux en cuillere cuil soupe cafe pincee gousse botte sachet boite tranche pot verre environ quelques selon gout frais fraiche paquet surgele surgelee".split(" "));
+const tokens = s => norm(s).replace(/[^a-z\s'’-]/g, " ").split(/[\s'’-]+/)
+  .map(t => t.replace(/(s|x)$/, "")).filter(t => t.length > 2 && !STOP.has(t));
+const same = (a, b) => a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a)));
+
+function stock() {
+  const lignes = manuel.split("\n").map(l => l.trim()).filter(Boolean).map(l => ({ nom: l, qte: "" }));
+  return cache.concat(lignes);
+}
+
+const GENERIC = new Set("blanc filet cuisse escalope aiguillette haut pilon aile morceau entier tranche steak gros petit grand moyen nouveau cube emince hache".split(" "));
+function trouver(ing) {
+  const t = tokens(ing);
+  if (!t.length) return [];
+  let cles = t.filter(x => !GENERIC.has(x));
+  if (!cles.length) cles = t;
+  const res = [];
+  for (const it of stock()) {
+    const u = tokens(it.nom);
+    if (!cles.some(x => u.some(y => same(x, y)))) continue;
+    const hit = t.filter(x => u.some(y => same(x, y)));
+    res.push({ it, score: hit.length / t.length });
+  }
+  return res.sort((x, y) => y.score - x.score);
+}
+
+$("verif").onclick = () => {
+  const lignes = $("ing").value.split(/\n|;/).map(l => l.trim()).filter(Boolean);
+  if (!lignes.length) { $("res").innerHTML = '<div class="note">Colle d’abord les ingrédients du menu.</div>'; return; }
+  if (!stock().length) { $("res").innerHTML = '<div class="note">Ton congélateur est vide ici. Charge-le dans l’onglet Congélateur.</div>'; return; }
+  let ok = 0, maybe = 0, achats = [], html = "";
+  for (const l of lignes) {
+    const r = trouver(l);
+    const liste = r.map(m => esc(m.it.nom) + (String(m.it.qte).trim() ? " (" + esc(String(m.it.qte).trim()) + ")" : "")).join(", ");
+    if (r.length && r[0].score === 1) { ok++; html += `<li class="ok">${esc(l)}<small>Au congélateur : ${liste}</small></li>`; }
+    else if (r.length) { maybe++; html += `<li class="maybe">${esc(l)}<small>Dans ton congélateur, à confirmer : ${liste}</small></li>`; }
+    else { achats.push(l); html += `<li class="buy">${esc(l)}<small>À acheter</small></li>`; }
+  }
+  $("res").innerHTML = `<div class="bilan">${ok} déjà au congélateur${maybe ? ", " + maybe + " à confirmer" : ""}, ${achats.length} à acheter</div><ul class="liste">${html}</ul>` +
+    (achats.length ? '<button class="ghost" id="copie">Copier la liste à acheter</button>' : "");
+  const c = $("copie");
+  if (c) c.onclick = async () => { try { await navigator.clipboard.writeText(achats.join("\n")); c.textContent = "Liste copiée"; } catch (e) { c.textContent = "Copie impossible"; } };
+};
+
+function afficherStock() {
+  const s = stock();
+  $("resume").textContent = s.length ? `${s.length} produit${s.length > 1 ? "s" : ""} pris en compte pour la vérification.` : "Aucun produit pour l’instant.";
+  $("stock").innerHTML = s.map(i => `<li>${esc(i.nom)} ${esc(i.qte)}</li>`).join("");
+}
+
+$("manuel").oninput = e => { manuel = e.target.value; save("manuel", manuel); afficherStock(); };
+$("prenom").oninput = e => save("prenom", e.target.value);
+
+$("charger").onclick = async () => {
+  const etat = $("etat");
+  const prenom = $("prenom").value.trim();
+  if (!prenom) { etat.textContent = "Entre ton prénom."; return; }
+  try {
+    etat.textContent = "Chargement…";
+    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+    const snap = await firebase.firestore().collection("users").doc(prenom.toLowerCase()).collection("items").get();
+    const items = [];
+    snap.forEach(d => {
+      const x = d.data();
+      if (!x.name) return;
+      items.push({ nom: String(x.name), qte: (x.qty != null ? x.qty : "") + " " + (x.unit || ""), fz: x.fz || "" });
+    });
+    cache = items; save("cache", cache); afficherStock();
+    etat.textContent = items.length
+      ? `${items.length} produit${items.length > 1 ? "s" : ""} chargé${items.length > 1 ? "s" : ""}.`
+      : "Aucun produit trouvé pour ce prénom (vérifie l’orthographe).";
+  } catch (e) {
+    etat.textContent = "Lecture impossible (" + (e.code || e.message) + "). Tu peux taper ta liste à la main.";
+  }
+};
+
+
+$("btnphoto").onclick = () => $("photo").click();
+$("photo").onchange = async e => {
+  const fichiers = Array.from(e.target.files);
+  if (!fichiers.length) return;
+  const o = $("ocr");
+  try {
+    if (typeof Tesseract === "undefined") throw new Error("lecteur indisponible");
+    const vus = new Set(), tout = [];
+    const ajouter = l => { const k = norm(l).replace(/[^a-z]/g, ""); if (k && !vus.has(k)) { vus.add(k); tout.push(l); } };
+    $("ing").value.split("\n").map(l => l.trim()).filter(Boolean).forEach(ajouter);
+    for (let i = 0; i < fichiers.length; i++) {
+      o.textContent = "Lecture de l’image " + (i + 1) + " sur " + fichiers.length + "…";
+      const r = await Tesseract.recognize(fichiers[i], "fra");
+      r.data.text.split("\n").map(l => l.replace(/[|•·*_]/g, " ").replace(/\s+/g, " ").trim())
+        .filter(l => (l.match(/[a-zA-ZÀ-ÿ]/g) || []).length >= 3).forEach(ajouter);
+    }
+    $("ing").value = tout.join("\n");
+    o.textContent = tout.length ? "Texte lu (" + tout.length + " lignes). Relis, corrige si besoin, puis vérifie." : "Aucun texte lu. Essaie une capture plus nette.";
+  } catch (err) {
+    o.textContent = "Lecture impossible (" + err.message + "). Tu peux coller ou taper la liste.";
+  }
+  e.target.value = "";
+};
+
+$("btnlien").onclick = async () => {
+  const e = $("etatlien"), lien = $("lien").value.trim();
+  if (!lien) { e.textContent = "Colle d’abord le lien d’une recette Jow."; return; }
+  try {
+    e.textContent = "Lecture de la recette…";
+    const r = await fetch("/api/recette?url=" + encodeURIComponent(lien));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.erreur || "erreur " + r.status);
+    const vus = new Set(), tout = [];
+    const ajouter = l => { const k = norm(l).replace(/[^a-z]/g, ""); if (k && !vus.has(k)) { vus.add(k); tout.push(l); } };
+    $("ing").value.split("\n").map(l => l.trim()).filter(Boolean).forEach(ajouter);
+    d.ingredients.forEach(i => ajouter((i.qte ? i.qte + " " : "") + i.nom));
+    $("ing").value = tout.join("\n");
+    $("lien").value = "";
+    e.textContent = "« " + d.titre + " » ajoutée (" + d.ingredients.length + " ingrédients). Colle un autre lien pour ajouter une recette.";
+  } catch (err) {
+    e.textContent = "Impossible : " + err.message;
+  }
+};
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.t));
+});
+afficherStock();
+</script>
+</body>
+</html>
