@@ -45,28 +45,93 @@ async function resoudre(entree) {
   return null;
 }
 
-function analyser(html) {
-  const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  const titre = h1 ? decode(h1[1].replace(/<[^>]+>/g, "").trim()) : "";
-  const d = html.search(/Ingr(é|&eacute;|&#xE9;|&#233;)dients pour/i);
-  if (d < 0) return { titre, portions: "", ingredients: [] };
+const texteBrut = html => decode(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<!--[\s\S]*?-->/g, "")
+  .replace(/<img[^>]*>/gi, " ").replace(/<[^>]+>/g, "\n")).split("\n").map(t => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+
+// 1. Noms des ingrédients dans les attributs alt des images de la section « Ingrédients pour N »
+function parImages(html) {
+  const d = html.search(/Ingr(é|&eacute;|&#xE9;|&#233;)dients\s*(<[^>]+>\s*)*pour/i);
+  if (d < 0) return [];
   let f = html.length;
   for (const marque of [/Ustensiles/i, /<h2/i]) {
     const k = html.slice(d + 30).search(marque);
     if (k >= 0) f = Math.min(f, d + 30 + k);
   }
   const bloc = html.slice(d, f);
-  const portions = (bloc.match(/pour\s*(?:<[^>]+>\s*)*(\d+)/i) || [])[1] || "";
   const noms = [...bloc.matchAll(/<img[^>]*\salt="([^"]+)"/gi)].map(m => decode(m[1]).trim()).filter(Boolean);
-  const textes = bloc.replace(/<img[^>]*>/gi, " ").replace(/<[^>]+>/g, "\n").split("\n")
-    .map(t => decode(t).replace(/\s+/g, " ").trim()).filter(Boolean).slice(1); // 1er = titre « Ingrédients pour N »
-  let ingredients;
-  if (noms.length && textes.length === noms.length * 2) {
-    ingredients = noms.map((nom, i) => ({ nom, qte: textes[i * 2] }));
-  } else {
-    ingredients = noms.map(nom => ({ nom, qte: "" }));
+  const textes = texteBrut(bloc).slice(1);
+  if (noms.length && textes.length === noms.length * 2) return noms.map((nom, i) => ({ nom, qte: textes[i * 2] }));
+  return noms.map(nom => ({ nom, qte: "" }));
+}
+
+// 2. Données structurées schema.org (JSON-LD)
+function parJsonLd(html) {
+  for (const m of html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const j = JSON.parse(m[1]);
+      const liste = Array.isArray(j) ? j : (j["@graph"] || [j]);
+      for (const x of liste) {
+        const t = x && x["@type"];
+        if ((t === "Recipe" || (Array.isArray(t) && t.includes("Recipe"))) && Array.isArray(x.recipeIngredient))
+          return x.recipeIngredient.map(i => ({ nom: decode(String(i)), qte: "" }));
+      }
+    } catch (e) {}
   }
-  return { titre, portions, ingredients };
+  return [];
+}
+
+// 3. Données internes de la page (Next.js)
+function parNextData(html) {
+  const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+  if (!m) return [];
+  let j;
+  try { j = JSON.parse(m[1]); } catch (e) { return []; }
+  const trouves = [];
+  (function marcher(o, profondeur) {
+    if (!o || typeof o !== "object" || profondeur > 12 || trouves.length) return;
+    for (const [k, v] of Object.entries(o)) {
+      if ((k === "constituents" || k === "ingredients") && Array.isArray(v) && v.length) {
+        const lst = v.map(i => {
+          const nom = i && (i.name || (i.ingredient && i.ingredient.name) || (i.food && i.food.name));
+          if (!nom) return null;
+          const q = i.quantityPerCover != null ? i.quantityPerCover : (i.quantity != null ? i.quantity : "");
+          const u = i.unit && (i.unit.name || i.unit.abbreviation) || "";
+          return { nom: String(nom), qte: (String(q) + " " + u).trim() };
+        }).filter(Boolean);
+        if (lst.length) { trouves.push(...lst); return; }
+      }
+      marcher(v, profondeur + 1);
+    }
+  })(j, 0);
+  return trouves;
+}
+
+// 4. Dernier recours : le texte de la page entre « Ingrédients » et « Ustensiles »
+function parTexte(html) {
+  const lignes = texteBrut(html);
+  const d = lignes.findIndex(l => /^Ingr[ée]dients/i.test(l));
+  if (d < 0) return [];
+  const out = [];
+  for (const l of lignes.slice(d + 1)) {
+    if (/^(Ustensiles|Recette|Étape|Etape|Assurez)/i.test(l)) break;
+    if (!/[a-zA-ZÀ-ÿ]{3}/.test(l) || /^[\d\s/.,]+(g|kg|ml|cl|l|càs|càc)?$/i.test(l)) continue;
+    out.push({ nom: l.replace(/^[\d\s/.,]+(g|kg|ml|cl|l|càs|càc)\s+/i, ""), qte: "" });
+  }
+  return out;
+}
+
+function analyser(html) {
+  const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const titre = h1 ? decode(h1[1].replace(/<[^>]+>/g, "").trim()) : "";
+  const portions = (html.match(/Ingr(?:é|&eacute;|&#xE9;|&#233;)dients\s*(?:<[^>]+>\s*)*pour\s*(?:<[^>]+>\s*|<!--[\s\S]*?-->\s*)*(\d+)/i) || [])[1] || "";
+  let ingredients = [];
+  for (const methode of [parImages, parJsonLd, parNextData, parTexte]) {
+    ingredients = methode(html);
+    if (ingredients.length) break;
+  }
+  const vus = new Set();
+  ingredients = ingredients.filter(i => { const k = i.nom.toLowerCase(); if (vus.has(k)) return false; vus.add(k); return true; });
+  return { titre, portions, ingredients, diag: { longueur: html.length, debut: texteBrut(html).slice(0, 12).join(" | ").slice(0, 260) } };
 }
 
 module.exports = async (req, res) => {
@@ -88,8 +153,9 @@ module.exports = async (req, res) => {
     }
     if (html === null) { res.status(502).json({ erreur: "Jow a répondu " + statut + "." }); return; }
     const out = analyser(html);
-    if (!out.ingredients.length) { res.status(422).json({ erreur: "Aucun ingrédient trouvé : la page de Jow a peut-être changé." }); return; }
+    if (!out.ingredients.length) { res.status(422).json({ erreur: "Aucun ingrédient trouvé : la page de Jow a peut-être changé. [diag : " + out.diag.longueur + " car. ; début : " + out.diag.debut + "]" }); return; }
     res.setHeader("Cache-Control", "s-maxage=86400");
+    delete out.diag;
     res.status(200).json(out);
   } catch (e) {
     res.status(502).json({ erreur: "Lecture impossible (" + e.message + ")." });
