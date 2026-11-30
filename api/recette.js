@@ -41,8 +41,7 @@ async function resoudre(entree) {
     if (m) return cheminRecette(m[0]);
     break;
   }
-  const id = u.searchParams.get("recipeId");
-  return id && /^[a-f0-9]{24}$/i.test(id) ? "/fr/recipes/" + id : null;
+  return null;
 }
 
 function analyser(html) {
@@ -74,7 +73,7 @@ module.exports = async (req, res) => {
   let chemin = null;
   try { chemin = await resoudre(String((req.query && req.query.url) || "")); } catch (e) { chemin = null; }
   if (!chemin) {
-    res.status(400).json({ erreur: "Lien non reconnu ou bloqué par Jow. Essaie l'adresse de la recette ouverte sur jow.com (…/recipes/…)." });
+    res.status(400).json({ erreur: "Ce lien de partage de l'appli Jow ne peut pas être lu. Ouvre-le dans ton navigateur : si la page affichée a une adresse jow.com/…/recipes/…, copie cette adresse-là." });
     return;
   }
   try {
