@@ -48,6 +48,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
   <label for="lien">Lien d’une recette Jow</label>
   <input id="lien" type="url" inputmode="url" placeholder="https://jow.com/fr/recipes/…">
   <button class="ghost" id="btnlien" type="button">Ajouter la recette</button>
+  <button class="ghost" id="btncoller" type="button">Coller le lien copié et vérifier</button>
   <div id="etatlien" role="status" style="color:var(--soft);min-height:1.4em;margin-top:6px"></div>
   <label for="ing">Ingrédients du menu (un par ligne)</label>
   <input type="file" id="photo" accept="image/*" multiple hidden>
@@ -194,9 +195,9 @@ $("photo").onchange = async e => {
   e.target.value = "";
 };
 
-$("btnlien").onclick = async () => {
+async function ajouterRecette() {
   const e = $("etatlien"), lien = $("lien").value.trim();
-  if (!lien) { e.textContent = "Colle d’abord le lien d’une recette Jow."; return; }
+  if (!lien) { e.textContent = "Colle d’abord le lien d’une recette Jow."; return false; }
   try {
     e.textContent = "Lecture de la recette…";
     const r = await fetch("/api/recette?url=" + encodeURIComponent(lien));
@@ -209,9 +210,17 @@ $("btnlien").onclick = async () => {
     $("ing").value = tout.join("\n");
     $("lien").value = "";
     e.textContent = "« " + d.titre + " » ajoutée (" + d.ingredients.length + " ingrédients). Colle un autre lien pour ajouter une recette.";
+    return true;
   } catch (err) {
     e.textContent = "Impossible : " + err.message;
+    return false;
   }
+}
+$("btnlien").onclick = () => ajouterRecette();
+$("btncoller").onclick = async () => {
+  try { $("lien").value = (await navigator.clipboard.readText()).trim(); }
+  catch (err) { $("etatlien").textContent = "Collage automatique refusé : colle le lien dans le champ."; return; }
+  if (await ajouterRecette()) $("verif").click();
 };
 
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
@@ -219,6 +228,14 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.t));
 });
 afficherStock();
+// Ouverture automatique depuis un raccourci : https://…/?lien=<lien de la recette>
+(async () => {
+  if (!location.search.startsWith("?lien=")) return;
+  let brut = location.search.slice(6);
+  try { brut = decodeURIComponent(brut); } catch (e) {}
+  $("lien").value = brut;
+  if (await ajouterRecette()) $("verif").click();
+})();
 </script>
 </body>
 </html>
