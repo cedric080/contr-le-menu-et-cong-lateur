@@ -150,8 +150,34 @@ function analyser(html) {
   return { titre, portions, ingredients, diag: { longueur: html.length, debut: texteBrut(html).slice(0, 12).join(" | ").slice(0, 260) } };
 }
 
+// Recherche de recettes par nom (point d'accès public mais non officiel de Jow ; peut cesser de marcher)
+async function chercher(q) {
+  const params = new URLSearchParams({ start: "0", availabilityZoneId: "FR", query: q, limit: "8" });
+  const r = await fetch("https://api.jow.fr/public/recipe/quicksearch?" + params, {
+    method: "POST",
+    headers: { accept: "application/json", "accept-language": "fr", "content-type": "application/json", "x-jow-withmeta": "1", "User-Agent": UA["User-Agent"] },
+    body: "{}"
+  });
+  if (!r.ok) throw new Error("Jow a répondu " + r.status);
+  const j = await r.json();
+  return (j.data || []).map(rec => ({
+    titre: String(rec.title || ""),
+    ingredients: (rec.constituents || []).map(c => ({ nom: c && c.ingredient && c.ingredient.name ? String(c.ingredient.name) : "", qte: "" })).filter(i => i.nom)
+  })).filter(x => x.titre && x.ingredients.length);
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
+  if (req.query && req.query.q) {
+    try {
+      const resultats = await chercher(String(req.query.q).slice(0, 120));
+      res.setHeader("Cache-Control", "s-maxage=3600");
+      res.status(200).json({ resultats });
+    } catch (e) {
+      res.status(502).json({ erreur: "Recherche impossible (" + e.message + ")." });
+    }
+    return;
+  }
   try {
     const u0 = new URL(nettoyer(String((req.query && req.query.url) || "")));
     const mid = u0.hostname === "app.jow.com" ? u0.searchParams.get("recipeId") : null;
