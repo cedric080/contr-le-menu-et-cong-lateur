@@ -1,5 +1,5 @@
 // Fonction Vercel : lit la version « impression » d'une recette Jow et renvoie ses ingrédients.
-// Appel : /api/recette?url=https://jow.com/fr/recipes/…
+// Appel : /api/recette?url=https://jow.fr/recipes/… (ou jow.com)
 const decode = s => s
   .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;|&apos;/g, "'")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ")
@@ -10,9 +10,10 @@ function cheminRecette(entree) {
   let u;
   try { u = new URL(entree.trim()); } catch (e) { return null; }
   if (u.protocol !== "https:") return null;
-  if (!["jow.com", "www.jow.com"].includes(u.hostname)) return null;
+  const hote = u.hostname.replace(/^www\./, "");
+  if (!["jow.com", "jow.fr"].includes(hote)) return null;
   const m = u.pathname.match(/^(\/(?:[a-z]{2}\/)?recipes\/[a-z0-9-]+)(?:\/print)?\/?$/i);
-  return m ? m[1] : null;
+  return m ? "https://" + hote + m[1] : null;
 }
 
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; MenuCongelateur/1.0)", "Accept-Language": "fr-FR,fr;q=0.9" };
@@ -77,9 +78,16 @@ module.exports = async (req, res) => {
     return;
   }
   try {
-    const r = await fetch("https://jow.com" + chemin + "/print", { headers: UA, redirect: "follow" });
-    if (!r.ok) { res.status(502).json({ erreur: "Jow a répondu " + r.status + "." }); return; }
-    const out = analyser(await r.text());
+    const slug = chemin.split("/").pop();
+    const essais = [chemin + "/print", "https://jow.com/fr/recipes/" + slug + "/print", "https://jow.fr/recipes/" + slug + "/print"];
+    let html = null, statut = 0;
+    for (const adresse of [...new Set(essais)]) {
+      const r = await fetch(adresse, { headers: UA, redirect: "follow" });
+      statut = r.status;
+      if (r.ok) { html = await r.text(); break; }
+    }
+    if (html === null) { res.status(502).json({ erreur: "Jow a répondu " + statut + "." }); return; }
+    const out = analyser(html);
     if (!out.ingredients.length) { res.status(422).json({ erreur: "Aucun ingrédient trouvé : la page de Jow a peut-être changé." }); return; }
     res.setHeader("Cache-Control", "s-maxage=86400");
     res.status(200).json(out);
