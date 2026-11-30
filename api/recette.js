@@ -6,9 +6,11 @@ const decode = s => s
   .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n))
   .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
 
+const nettoyer = t => String(t).trim().replace(/[\s.,;:!?)\]»"']+$/, "");
+
 function cheminRecette(entree) {
   let u;
-  try { u = new URL(entree.trim()); } catch (e) { return null; }
+  try { u = new URL(nettoyer(entree)); } catch (e) { return null; }
   if (u.protocol !== "https:") return null;
   const hote = u.hostname.replace(/^www\./, "");
   if (!["jow.com", "jow.fr"].includes(hote)) return null;
@@ -24,7 +26,7 @@ async function resoudre(entree) {
   const direct = cheminRecette(entree);
   if (direct) return direct;
   let u;
-  try { u = new URL(entree.trim()); } catch (e) { return null; }
+  try { u = new URL(nettoyer(entree)); } catch (e) { return null; }
   if (u.protocol !== "https:" || u.hostname !== "app.jow.com") return null;
   let cur = u.toString();
   for (let i = 0; i < 5; i++) {
