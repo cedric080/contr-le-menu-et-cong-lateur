@@ -45,11 +45,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 </nav>
 
 <section id="menu" class="on">
-  <label for="lien">Lien d’une recette Jow</label>
-  <input id="lien" type="url" inputmode="url" placeholder="https://jow.com/fr/recipes/…">
+  <label for="lien">Recette Jow : lien, texte copié ou nom</label>
+  <input id="lien" type="text" placeholder="Colle ici ce que Jow a copié, ou tape le nom">
   <button class="ghost" id="btnlien" type="button">Ajouter la recette</button>
-  <button class="ghost" id="btncoller" type="button">Coller le lien copié et vérifier</button>
+  <button class="ghost" id="btncoller" type="button">Coller ce que j’ai copié et vérifier</button>
   <div id="etatlien" role="status" style="color:var(--soft);min-height:1.4em;margin-top:6px"></div>
+  <div id="choix"></div>
   <label for="ing">Ingrédients du menu (un par ligne)</label>
   <input type="file" id="photo" accept="image/*" multiple hidden>
   <button class="ghost" id="btnphoto" type="button">Importer une ou plusieurs captures de Jow</button>
@@ -195,26 +196,51 @@ $("photo").onchange = async e => {
   e.target.value = "";
 };
 
+async function appel(cle, val) {
+  const r = await fetch("/api/recette?" + cle + "=" + encodeURIComponent(val));
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.erreur || "erreur " + r.status);
+  return d;
+}
+
+function integrer(d) {
+  const vus = new Set(), tout = [];
+  const ajouter = l => { const k = norm(l).replace(/[^a-z]/g, ""); if (k && !vus.has(k)) { vus.add(k); tout.push(l); } };
+  $("ing").value.split("\n").map(l => l.trim()).filter(Boolean).forEach(ajouter);
+  d.ingredients.forEach(i => ajouter((i.qte ? i.qte + " " : "") + i.nom));
+  $("ing").value = tout.join("\n");
+  $("lien").value = "";
+  $("choix").innerHTML = "";
+  $("etatlien").textContent = "« " + d.titre + " » ajoutée (" + d.ingredients.length + " ingrédients). Colle ou tape une autre recette pour en ajouter.";
+}
+
+// Accepte un lien, le texte copié depuis Jow (titre + lien) ou simplement le nom de la recette
 async function ajouterRecette() {
-  const e = $("etatlien"), lien = $("lien").value.trim();
-  if (!lien) { e.textContent = "Colle d’abord le lien d’une recette Jow."; return false; }
-  try {
-    e.textContent = "Lecture de la recette…";
-    const r = await fetch("/api/recette?url=" + encodeURIComponent(lien));
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.erreur || "erreur " + r.status);
-    const vus = new Set(), tout = [];
-    const ajouter = l => { const k = norm(l).replace(/[^a-z]/g, ""); if (k && !vus.has(k)) { vus.add(k); tout.push(l); } };
-    $("ing").value.split("\n").map(l => l.trim()).filter(Boolean).forEach(ajouter);
-    d.ingredients.forEach(i => ajouter((i.qte ? i.qte + " " : "") + i.nom));
-    $("ing").value = tout.join("\n");
-    $("lien").value = "";
-    e.textContent = "« " + d.titre + " » ajoutée (" + d.ingredients.length + " ingrédients). Colle un autre lien pour ajouter une recette.";
-    return true;
-  } catch (err) {
-    e.textContent = "Impossible : " + err.message;
-    return false;
+  const e = $("etatlien"), brut = $("lien").value.trim();
+  $("choix").innerHTML = "";
+  if (!brut) { e.textContent = "Colle d’abord ce que Jow a copié, ou tape le nom de la recette."; return false; }
+  const url = (brut.match(/https?:\/\/[^\s]+/) || [])[0];
+  const titre = brut.replace(/https?:\/\/[^\s]+/g, "").split(/\s[-–—]\s/)[0].trim();
+  e.textContent = "Lecture de la recette…";
+  let d = null, derniere = "";
+  if (url) { try { d = await appel("url", url); } catch (err) { derniere = err.message; } }
+  if (!d && titre) {
+    try {
+      const liste = (await appel("q", titre)).resultats || [];
+      if (!liste.length) throw new Error("Aucune recette trouvée pour « " + titre + " ».");
+      const cible = norm(titre).replace(/[^a-z0-9]/g, "");
+      d = liste.find(x => norm(x.titre).replace(/[^a-z0-9]/g, "") === cible) || (liste.length === 1 ? liste[0] : null);
+      if (!d) {
+        e.textContent = "Quelle recette ?";
+        $("choix").innerHTML = liste.slice(0, 5).map((x, i) => `<button class="ghost" data-i="${i}" type="button">${esc(x.titre)}</button>`).join(" ");
+        $("choix").querySelectorAll("button").forEach(b => b.onclick = () => { integrer(liste[+b.dataset.i]); $("verif").click(); });
+        return false;
+      }
+    } catch (err) { derniere = err.message; }
   }
+  if (!d) { e.textContent = "Impossible : " + (derniere || "recette non reconnue."); return false; }
+  integrer(d);
+  return true;
 }
 $("btnlien").onclick = () => ajouterRecette();
 $("btncoller").onclick = async () => {
