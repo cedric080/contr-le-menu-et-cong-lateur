@@ -91,6 +91,7 @@ footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);font-si
   <div id="ocr" role="status" style="color:var(--soft);min-height:1.4em;margin-top:6px"></div>
   <textarea id="ing" placeholder="2 cuisses de poulet&#10;400 g d’épinards&#10;1 gousse d’ail&#10;…"></textarea>
   <button class="main" id="verif">Vérifier mon congélateur</button>
+  <button class="ghost" id="effmenu" type="button">Effacer le menu</button>
   <div id="res"></div>
 </section>
 
@@ -98,6 +99,7 @@ footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);font-si
   <label for="prenom">Mon prénom (comme dans l’appli congélateur)</label>
   <input id="prenom" autocomplete="given-name">
   <button class="main" id="charger">Charger depuis mon appli congélateur</button>
+  <button class="ghost" id="vider" type="button">Vider la liste du congélateur</button>
   <div id="etat" role="status"></div>
   <label for="manuel">Produits ajoutés à la main (un par ligne)</label>
   <textarea id="manuel" placeholder="Purée de carottes 500 g&#10;Steaks hachés"></textarea>
@@ -334,7 +336,7 @@ async function demanderIdees(nouveauCode) {
 $("btnia").onclick = () => demanderIdees();
 
 // ---------- Version affichée ----------
-const VERSION = "2.3", API_VERSION = "2.0", DATE_VERSION = "1 déc. 2026";
+const VERSION = "2.4", API_VERSION = "2.0", DATE_VERSION = "1 déc. 2026";
 $("v").textContent = "v" + VERSION;
 $("vpage").textContent = "Version " + VERSION + " du " + DATE_VERSION;
 (async () => {
@@ -346,6 +348,21 @@ $("vpage").textContent = "Version " + VERSION + " du " + DATE_VERSION;
   setTimeout(() => { if (!document.querySelector("#logo3d canvas, #logo3d img")) $("serveur").textContent += " · ⚠ logo3d.js absent ou non chargé"; }, 3000);
   $("serveur").textContent = soucis.length ? "⚠ Fichiers du dossier api à mettre à jour : " + soucis.join(", ") : "Serveur à jour ✓ · IA " + (ia ? "activée" : "pas encore activée");
 })();
+
+// ---------- Effacer ----------
+$("effmenu").onclick = () => {
+  $("lien").value = ""; $("ing").value = ""; $("res").innerHTML = "";
+  $("etatlien").textContent = ""; $("choix").innerHTML = ""; $("ocr").textContent = "";
+};
+$("vider").onclick = () => {
+  if (!confirm("Vider la liste du congélateur dans cette application ? Tes produits dans l’appli congélateur ne sont pas touchés.")) return;
+  cache = []; manuel = ""; selection.clear();
+  save("cache", []); save("manuel", ""); save("prenom", "");
+  $("manuel").value = ""; $("prenom").value = "";
+  $("res").innerHTML = ""; $("idees").textContent = "";
+  afficherStock();
+  $("etat").textContent = "Liste vidée.";
+};
 
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
