@@ -1,3 +1,4 @@
+const VERSION = "2.0";
 // Fonction Vercel : lit la version « impression » d'une recette Jow et renvoie ses ingrédients.
 // Appel : /api/recette?url=https://jow.fr/recipes/… (ou jow.com)
 const decode = s => s
@@ -168,6 +169,7 @@ async function chercher(q) {
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
+  if (req.query && req.query.v) { res.status(200).json({ version: VERSION }); return; }
   if (req.query && req.query.q) {
     try {
       const resultats = await chercher(String(req.query.q).slice(0, 120));
