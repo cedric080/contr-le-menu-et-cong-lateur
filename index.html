@@ -50,6 +50,24 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .puce small{color:inherit;opacity:.7}
 #idees{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;margin-top:12px}
 #idees:empty{display:none}
+.attente{display:flex;align-items:center;gap:16px;color:var(--soft)}
+.attente svg{flex:none;width:104px;height:104px}
+.attente .ing,.attente .couv{transform-box:fill-box;transform-origin:center}
+.attente .ing{opacity:0;animation-duration:4.8s;animation-iteration-count:infinite;animation-timing-function:ease-in}
+.attente .i1{animation-name:ing1}.attente .i2{animation-name:ing2}.attente .i3{animation-name:ing3}.attente .i4{animation-name:ing4}
+.attente .couv{animation:levier 4.8s ease-in-out infinite}
+.attente .vap path{fill:none;stroke:#fff;stroke-width:3.5;stroke-linecap:round;opacity:0;animation:vap 4.8s ease-out infinite}
+.attente .vap path:nth-child(2){animation-delay:.15s}.attente .vap path:nth-child(3){animation-delay:.3s}
+.attente .pts i{font-style:normal;animation:clign 1.2s infinite}
+.attente .pts i:nth-child(2){animation-delay:.2s}.attente .pts i:nth-child(3){animation-delay:.4s}
+@keyframes levier{0%{transform:translateY(0) rotate(0)}8%,70%{transform:translateY(-24px) rotate(-9deg)}76%{transform:translateY(1px) rotate(0)}79%{transform:translateY(-3px)}82%,100%{transform:translateY(0)}}
+@keyframes vap{0%,76%{opacity:0;transform:translateY(8px)}83%{opacity:.95}100%{opacity:0;transform:translateY(-16px)}}
+@keyframes ing1{0%,11%{opacity:0;transform:translateY(0) rotate(-25deg)}12%{opacity:1}22%{opacity:1;transform:translateY(62px) rotate(8deg)}23%,100%{opacity:0;transform:translateY(62px)}}
+@keyframes ing2{0%,27%{opacity:0;transform:translateY(0) rotate(-25deg)}28%{opacity:1}38%{opacity:1;transform:translateY(62px) rotate(8deg)}39%,100%{opacity:0;transform:translateY(62px)}}
+@keyframes ing3{0%,43%{opacity:0;transform:translateY(0) rotate(-25deg)}44%{opacity:1}54%{opacity:1;transform:translateY(62px) rotate(8deg)}55%,100%{opacity:0;transform:translateY(62px)}}
+@keyframes ing4{0%,59%{opacity:0;transform:translateY(0) rotate(-25deg)}60%{opacity:1}70%{opacity:1;transform:translateY(62px) rotate(8deg)}71%,100%{opacity:0;transform:translateY(62px)}}
+@keyframes clign{0%,100%{opacity:.2}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.attente *{animation:none!important}.attente .vap path{opacity:.7}}
 footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);font-size:.85rem;color:var(--soft)}
 </style>
 </head>
@@ -262,7 +280,7 @@ async function ajouterRecette() {
   if (!brut) { e.textContent = "Colle d’abord ce que Jow a copié, ou tape le nom de la recette."; return false; }
   const url = (brut.match(/https?:\/\/[^\s]+/) || [])[0];
   const titre = brut.replace(/https?:\/\/[^\s]+/g, "").split(/\s[-–—]\s/)[0].trim();
-  e.textContent = "Lecture de la recette…";
+  e.innerHTML = attente("Je cherche la recette");
   let d = null, derniere = "";
   if (url) { try { d = await appel("url", url); } catch (err) { derniere = err.message; } }
   if (!d && titre) {
@@ -290,6 +308,11 @@ $("btncoller").onclick = async () => {
   if (await ajouterRecette()) $("verif").click();
 };
 
+
+// ---------- Animation d'attente (cocotte qui fume) ----------
+const SVG_ATTENTE = '<svg viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="gA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7a948"/><stop offset="1" stop-color="#d9472b"/></linearGradient></defs><rect width="120" height="120" rx="28" fill="url(#gA)"/><g class="vap"><path d="M44 50c-5-6 5-9 0-16"/><path d="M60 50c-5-6 5-9 0-16"/><path d="M76 50c-5-6 5-9 0-16"/></g><g class="couv"><rect x="24" y="59" width="72" height="11" rx="5.5" fill="#fff1e2"/><circle cx="60" cy="55" r="5.5" fill="#fff"/></g><g transform="translate(46 8)"><g class="ing i1"><path d="M-6 0h12l-6 24z" fill="#ee6a12" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><path d="M-4 0c-3-5-1-7 1-8c1 3 1 5 0 8M0 0c-1-6 1-9 3-9c0 4-1 6-3 9" fill="#3f9b3f"/></g></g><g transform="translate(72 8)"><g class="ing i2"><ellipse rx="12" ry="9" cy="6" fill="#b5281e" stroke="#fff" stroke-width="1.5"/><ellipse rx="6.5" ry="4.5" cy="6" fill="#e5655a"/></g></g><g transform="translate(58 8)"><g class="ing i3"><path d="M-10 6a10 9 0 0 1 20 0z" fill="#f1d9b5" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><rect x="-3.5" y="6" width="7" height="8" rx="2" fill="#fff"/></g></g><g transform="translate(66 8)"><g class="ing i4"><circle cx="-5" cy="3" r="5.5" fill="#4caf50" stroke="#fff" stroke-width="1.2"/><circle cx="5" cy="3" r="5.5" fill="#4caf50" stroke="#fff" stroke-width="1.2"/><circle cy="-1" r="5.5" fill="#4caf50" stroke="#fff" stroke-width="1.2"/><rect x="-2.5" y="6" width="5" height="8" rx="2" fill="#a5d6a7"/></g></g><rect x="20" y="70" width="80" height="36" rx="13" fill="#fff"/><rect x="9" y="78" width="14" height="10" rx="5" fill="#fff"/><rect x="97" y="78" width="14" height="10" rx="5" fill="#fff"/><rect x="54" y="82" width="12" height="12" rx="3" fill="#7fd3f0"/></svg>';
+const attente = t => '<div class="attente">' + SVG_ATTENTE + '<div>' + esc(t) + '<span class="pts"><i>.</i><i>.</i><i>.</i></span></div></div>';
+
 // ---------- Onglet Cuisiner : du congélateur vers Jow ----------
 const selection = new Set();
 function afficherPuces() {
@@ -307,8 +330,15 @@ function afficherPuces() {
   });
 }
 function chercherJow(mots) {
-  const q = "site:jow.fr recette " + mots.join(" ");
-  window.open("https://www.google.com/search?q=" + encodeURIComponent(q), "_blank");
+  const adresse = "https://www.google.com/search?q=" + encodeURIComponent("site:jow.fr recette " + mots.join(" "));
+  const w = window.open("about:blank", "_blank");
+  if (!w) { location.href = adresse; return; }
+  const style = document.querySelector("style").textContent;
+  w.document.write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recherche…</title><style>' + style +
+    'body{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;font-size:1.1rem}</style><body>' +
+    attente("Je cherche des recettes avec " + mots.join(", ")) + '</body>');
+  w.document.close();
+  setTimeout(() => { w.location.href = adresse; }, 1600);
 }
 $("chercher").onclick = () => {
   if (!selection.size) { alert("Touche d’abord un produit."); return; }
@@ -320,7 +350,7 @@ $("recherche").onkeydown = e => { if (e.key === "Enter") $("chercher2").click();
 // ---------- Idées de menus par IA (activée plus tard côté serveur) ----------
 async function demanderIdees(nouveauCode) {
   const o = $("idees");
-  o.textContent = "Je réfléchis…";
+  o.innerHTML = attente("Je réfléchis à des idées de menus");
   try {
     const r = await fetch("/api/menu", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -336,7 +366,7 @@ async function demanderIdees(nouveauCode) {
 $("btnia").onclick = () => demanderIdees();
 
 // ---------- Version affichée ----------
-const VERSION = "2.4", API_VERSION = "2.0", DATE_VERSION = "1 déc. 2026";
+const VERSION = "2.6", API_VERSION = "2.0", DATE_VERSION = "1 déc. 2026";
 $("v").textContent = "v" + VERSION;
 $("vpage").textContent = "Version " + VERSION + " du " + DATE_VERSION;
 (async () => {
