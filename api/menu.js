@@ -1,7 +1,7 @@
 // Fonction Vercel : idées de menus par IA (Claude) à partir du contenu du congélateur.
 // Désactivée tant que la variable ANTHROPIC_API_KEY n'est pas définie sur Vercel.
 // Variables facultatives : CODE_IA (code demandé dans l'application), CLAUDE_MODEL (modèle utilisé).
-const VERSION = "2.0";
+const VERSION = "2.1";
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -16,14 +16,19 @@ module.exports = async (req, res) => {
 
   const produits = (Array.isArray(corps.produits) ? corps.produits : []).slice(0, 150)
     .map(p => String((p && p.nom) || "").slice(0, 80) + (p && p.qte ? " (" + String(p.qte).slice(0, 20) + ")" : "")).filter(Boolean);
+  const plat = String(corps.plat || "").slice(0, 120);
   const choix = (Array.isArray(corps.choix) ? corps.choix : []).slice(0, 6).map(c => String(c).slice(0, 80));
-  if (!produits.length) { res.status(400).json({ erreur: "Congélateur vide." }); return; }
+  if (!produits.length && !plat) { res.status(400).json({ erreur: "Congélateur vide." }); return; }
 
-  const consigne =
-    "Voici le contenu de mon congélateur :\n- " + produits.join("\n- ") + "\n\n" +
-    (choix.length ? "Je veux surtout utiliser : " + choix.join(", ") + ".\n\n" : "") +
-    "Propose 3 idées de plats simples pour ce soir. Pour chaque idée : le nom du plat, les produits du congélateur utilisés, " +
-    "quelques ingrédients à acheter en plus (s'il y en a), et une phrase de préparation. Réponds en français, de façon courte et sans mise en forme compliquée.";
+  const liste = produits.length ? "Voici le contenu de mon congélateur :\n- " + produits.join("\n- ") + "\n\n" : "";
+  const consigne = plat
+    ? "Je veux cuisiner : " + plat + ".\n\n" + liste +
+      "Explique-moi comment le faire : les ingrédients avec les quantités pour 2 personnes (en indiquant ceux que j'ai déjà au congélateur), " +
+      "puis les étapes numérotées avec les temps de cuisson. Si un produit doit être décongelé avant, dis comment. Réponds en français, clairement, sans mise en forme compliquée."
+    : liste +
+      (choix.length ? "Je veux surtout utiliser : " + choix.join(", ") + ".\n\n" : "") +
+      "Propose 3 idées de plats simples pour ce soir. Pour chaque idée : le nom du plat, les produits du congélateur utilisés, " +
+      "quelques ingrédients à acheter en plus (s'il y en a), et une phrase de préparation. Réponds en français, de façon courte et sans mise en forme compliquée.";
 
   try {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -31,7 +36,7 @@ module.exports = async (req, res) => {
       headers: { "x-api-key": cle, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: process.env.CLAUDE_MODEL || "claude-haiku-5-5",
-        max_tokens: 900,
+        max_tokens: plat ? 1400 : 900,
         system: "Tu es un assistant de cuisine familiale. Tu proposes des idées réalistes à partir des produits disponibles, sans inventer de produit au congélateur.",
         messages: [{ role: "user", content: consigne }]
       })
