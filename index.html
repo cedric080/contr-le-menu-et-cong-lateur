@@ -23,7 +23,7 @@ nav button{flex:1;border:0;background:none;color:var(--soft);font:inherit;font-w
 nav button[aria-selected=true]{background:var(--card);color:var(--ink)}
 section{display:none}section.on{display:block}
 label{display:block;font-weight:600;margin:14px 0 6px}
-textarea,input{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+textarea,input,select{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
 textarea{min-height:170px;resize:vertical}
 button.main{margin-top:12px;width:100%;border:0;border-radius:12px;background:var(--acc);color:var(--bg);font:inherit;font-weight:700;padding:13px;cursor:pointer}
 button.ghost{margin-top:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;padding:10px 14px;border-radius:10px;cursor:pointer}
@@ -48,8 +48,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .puce{border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;padding:8px 12px;border-radius:999px;cursor:pointer}
 .puce[aria-pressed=true]{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 .puce small{color:inherit;opacity:.7}
-#idees{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;margin-top:12px}
-#idees:empty{display:none}
+#idees,#recetteia{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;margin-top:12px}
+#idees:empty,#recetteia:empty{display:none}
 .attente{display:flex;align-items:center;gap:16px;color:var(--soft)}
 .attente svg{flex:none;width:104px;height:104px}
 .attente .ing,.attente .couv{transform-box:fill-box;transform-origin:center}
@@ -94,6 +94,10 @@ footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);font-si
   <label>Idées de menus par IA</label>
   <button class="main" id="btnia" type="button">Que cuisiner ce soir ?</button>
   <div id="idees" role="status"></div>
+  <label for="plat">Comment le faire ?</label>
+  <input id="plat" placeholder="Nom du plat, par exemple : poulet rôti aux herbes">
+  <button class="main" id="btnplat" type="button">Expliquer la recette</button>
+  <div id="recetteia" role="status"></div>
 </section>
 
 <section id="menu">
@@ -114,9 +118,11 @@ footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);font-si
 </section>
 
 <section id="frigo">
-  <label for="prenom">Mon prénom (comme dans l’appli congélateur)</label>
-  <input id="prenom" autocomplete="given-name">
-  <button class="main" id="charger">Charger depuis mon appli congélateur</button>
+  <label for="prenomSel">Mon prénom</label>
+  <select id="prenomSel"><option value="">Chargement…</option></select>
+  <label for="fzSel">Mon congélateur</label>
+  <select id="fzSel"><option value="">Tous mes congélateurs</option></select>
+  <button class="main" id="charger">Actualiser le contenu</button>
   <button class="ghost" id="vider" type="button">Vider la liste du congélateur</button>
   <div id="etat" role="status"></div>
   <label for="manuel">Produits ajoutés à la main (un par ligne)</label>
@@ -149,7 +155,6 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 
 let cache = load("cache", []);      // produits venus de l’appli congélateur
 let manuel = load("manuel", "");    // produits tapés à la main
-$("prenom").value = load("prenom", "");
 $("manuel").value = manuel;
 
 const norm = s => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe");
@@ -205,31 +210,52 @@ function afficherStock() {
 }
 
 $("manuel").oninput = e => { manuel = e.target.value; save("manuel", manuel); afficherStock(); };
-$("prenom").oninput = e => save("prenom", e.target.value);
 
-$("charger").onclick = async () => {
-  const etat = $("etat");
-  const prenom = $("prenom").value.trim();
-  if (!prenom) { etat.textContent = "Entre ton prénom."; return; }
+function bd() { if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG); return firebase.firestore(); }
+async function chargerPrenoms() {
+  const sel = $("prenomSel");
+  try {
+    const snap = await bd().collection("users").get();
+    const noms = [];
+    snap.forEach(d => noms.push({ cle: d.id, nom: (d.data() || {}).name || d.id }));
+    noms.sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+    sel.innerHTML = '<option value="">Choisir mon prénom…</option>' + noms.map(n => `<option value="${esc(n.cle)}">${esc(n.nom)}</option>`).join("");
+    const memo = load("prenomCle", "");
+    if (memo && noms.some(n => n.cle === memo)) { sel.value = memo; await chargerCongelateurs(load("fz", "")); }
+  } catch (e) { sel.innerHTML = '<option value="">Liste indisponible</option>'; $("etat").textContent = "Liste des prénoms indisponible (" + (e.code || e.message) + ")."; }
+}
+async function chargerCongelateurs(choix) {
+  const cle = $("prenomSel").value, sel = $("fzSel");
+  sel.innerHTML = '<option value="">Tous mes congélateurs</option>';
+  if (!cle) return;
+  try {
+    const d = await bd().collection("users").doc(cle).get();
+    const fz = (d.exists && d.data().freezers) || [];
+    sel.innerHTML += fz.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join("");
+    if (choix && fz.includes(choix)) sel.value = choix;
+  } catch (e) {}
+}
+async function chargerStock() {
+  const etat = $("etat"), cle = $("prenomSel").value, fz = $("fzSel").value;
+  if (!cle) { etat.textContent = "Choisis d’abord ton prénom."; return; }
   try {
     etat.textContent = "Chargement…";
-    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-    const snap = await firebase.firestore().collection("users").doc(prenom.toLowerCase()).collection("items").get();
+    const premier = ($("fzSel").options[1] || {}).value || "";
+    const snap = await bd().collection("users").doc(cle).collection("items").get();
     const items = [];
     snap.forEach(d => {
       const x = d.data();
       if (!x.name) return;
+      if (fz && (x.fz || premier) !== fz) return;
       items.push({ nom: String(x.name), qte: (x.qty != null ? x.qty : "") + " " + (x.unit || ""), fz: x.fz || "", cat: x.cat || "" });
     });
     cache = items; save("cache", cache); afficherStock();
-    etat.textContent = items.length
-      ? `${items.length} produit${items.length > 1 ? "s" : ""} chargé${items.length > 1 ? "s" : ""}.`
-      : "Aucun produit trouvé pour ce prénom (vérifie l’orthographe).";
-  } catch (e) {
-    etat.textContent = "Lecture impossible (" + (e.code || e.message) + "). Tu peux taper ta liste à la main.";
-  }
-};
-
+    etat.textContent = items.length ? `${items.length} produit${items.length > 1 ? "s" : ""} chargé${items.length > 1 ? "s" : ""}.` : "Aucun produit dans ce congélateur.";
+  } catch (e) { etat.textContent = "Lecture impossible (" + (e.code || e.message) + "). Tu peux taper ta liste à la main."; }
+}
+$("prenomSel").onchange = async () => { save("prenomCle", $("prenomSel").value); save("fz", ""); await chargerCongelateurs(""); chargerStock(); };
+$("fzSel").onchange = () => { save("fz", $("fzSel").value); chargerStock(); };
+$("charger").onclick = () => chargerStock();
 
 $("btnphoto").onclick = () => $("photo").click();
 $("photo").onchange = async e => {
@@ -348,31 +374,35 @@ $("chercher2").onclick = () => { const t = $("recherche").value.trim(); if (t) c
 $("recherche").onkeydown = e => { if (e.key === "Enter") $("chercher2").click(); };
 
 // ---------- Idées de menus par IA (activée plus tard côté serveur) ----------
-async function demanderIdees(nouveauCode) {
-  const o = $("idees");
-  o.innerHTML = attente("Je réfléchis à des idées de menus");
+async function appelerIA(plat, o, nouveauCode) {
+  o.innerHTML = attente(plat ? "Je prépare la recette" : "Je réfléchis à des idées de menus");
   try {
     const r = await fetch("/api/menu", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ produits: stock().slice(0, 150).map(i => ({ nom: i.nom, qte: String(i.qte || "").trim() })), choix: [...selection], code: nouveauCode || load("codeia", "") })
+      body: JSON.stringify({ produits: stock().slice(0, 150).map(i => ({ nom: i.nom, qte: String(i.qte || "").trim() })), choix: [...selection], plat, code: nouveauCode || load("codeia", "") })
     });
     const d = await r.json().catch(() => ({}));
-    if (r.status === 503) { o.textContent = "Les idées par IA ne sont pas encore activées. La recherche de recettes Jow ci-dessus fonctionne déjà."; return; }
-    if (r.status === 401 && !nouveauCode) { const c = prompt("Code de l’application ?"); if (c) { save("codeia", c); return demanderIdees(c); } o.textContent = "Code nécessaire."; return; }
+    if (r.status === 503) { o.textContent = "L’IA n’est pas encore activée. La recherche de recettes Jow fonctionne déjà."; return; }
+    if (r.status === 401 && !nouveauCode) { const c = prompt("Code de l’application ?"); if (c) { save("codeia", c); return appelerIA(plat, o, c); } o.textContent = "Code nécessaire."; return; }
     if (!r.ok) throw new Error(d.erreur || "erreur " + r.status);
     o.textContent = d.texte;
   } catch (e) { o.textContent = "Impossible pour le moment (" + e.message + ")."; }
 }
-$("btnia").onclick = () => demanderIdees();
+$("btnia").onclick = () => appelerIA("", $("idees"));
+$("btnplat").onclick = () => {
+  const t = $("plat").value.trim();
+  if (!t) { $("recetteia").textContent = "Tape d’abord le nom d’un plat."; return; }
+  appelerIA(t, $("recetteia"));
+};
 
 // ---------- Version affichée ----------
-const VERSION = "2.6", API_VERSION = "2.0", DATE_VERSION = "1 déc. 2026";
+const VERSION = "2.7", API_VERSIONS = { "recette.js": "2.0", "menu.js": "2.1" }, DATE_VERSION = "18 déc. 2026";
 $("v").textContent = "v" + VERSION;
 $("vpage").textContent = "Version " + VERSION + " du " + DATE_VERSION;
 (async () => {
   const soucis = []; let ia = false;
   for (const [nom, url] of [["recette.js", "/api/recette?v=1"], ["menu.js", "/api/menu"]]) {
-    try { const d = await (await fetch(url)).json(); if (d.version !== API_VERSION) soucis.push(nom + " en version " + (d.version || "inconnue")); if (nom === "menu.js") ia = !!d.ia; }
+    try { const d = await (await fetch(url)).json(); if (d.version !== API_VERSIONS[nom]) soucis.push(nom + " en version " + (d.version || "inconnue")); if (nom === "menu.js") ia = !!d.ia; }
     catch (e) { soucis.push(nom + " absent"); }
   }
   setTimeout(() => { if (!document.querySelector("#logo3d canvas, #logo3d img")) $("serveur").textContent += " · ⚠ logo3d.js absent ou non chargé"; }, 3000);
@@ -387,9 +417,9 @@ $("effmenu").onclick = () => {
 $("vider").onclick = () => {
   if (!confirm("Vider la liste du congélateur dans cette application ? Tes produits dans l’appli congélateur ne sont pas touchés.")) return;
   cache = []; manuel = ""; selection.clear();
-  save("cache", []); save("manuel", ""); save("prenom", "");
-  $("manuel").value = ""; $("prenom").value = "";
-  $("res").innerHTML = ""; $("idees").textContent = "";
+  save("cache", []); save("manuel", ""); save("prenomCle", ""); save("fz", "");
+  $("manuel").value = ""; $("prenomSel").value = ""; $("fzSel").innerHTML = '<option value="">Tous mes congélateurs</option>';
+  $("res").innerHTML = ""; $("idees").textContent = ""; $("recetteia").textContent = "";
   afficherStock();
   $("etat").textContent = "Liste vidée.";
 };
@@ -399,6 +429,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.t));
 });
 afficherStock();
+chargerPrenoms();
 // Ouverture automatique depuis un raccourci : https://…/?lien=<lien de la recette>
 (async () => {
   if (!location.search.startsWith("?lien=")) return;
