@@ -50,6 +50,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .puce small{color:inherit;opacity:.7}
 #idees,#recetteia{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;margin-top:12px}
 #idees:empty,#recetteia:empty{display:none}
+.idee{padding:10px 0;border-bottom:1px solid var(--line)}
+.idee:last-child{border-bottom:0}
+.idee .s{color:var(--soft);font-size:.92rem}
+.idee button{margin-top:8px}
 .attente{display:flex;align-items:center;gap:16px;color:var(--soft)}
 .attente svg{flex:none;width:104px;height:104px}
 .attente .ing,.attente .couv{transform-box:fill-box;transform-origin:center}
@@ -374,6 +378,18 @@ $("chercher2").onclick = () => { const t = $("recherche").value.trim(); if (t) c
 $("recherche").onkeydown = e => { if (e.key === "Enter") $("chercher2").click(); };
 
 // ---------- Idées de menus par IA (activée plus tard côté serveur) ----------
+function afficherIdees(idees, o) {
+  o.innerHTML = idees.map((x, i) => '<div class="idee"><b>' + esc(x.nom) + '</b>' + (x.resume ? '<div>' + esc(x.resume) + '</div>' : '') +
+    (x.utilise.length ? '<div class="s">Au congélateur : ' + esc(x.utilise.join(", ")) + '</div>' : '') +
+    (x.a_acheter.length ? '<div class="s">À acheter : ' + esc(x.a_acheter.join(", ")) + '</div>' : '') +
+    '<button class="ghost" type="button" data-i="' + i + '">Voir la recette complète</button></div>').join("");
+  o.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const n = idees[+b.dataset.i].nom;
+    $("plat").value = n;
+    appelerIA(n, $("recetteia"));
+    $("recetteia").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
 async function appelerIA(plat, o, nouveauCode) {
   o.innerHTML = attente(plat ? "Je prépare la recette" : "Je réfléchis à des idées de menus");
   try {
@@ -385,6 +401,7 @@ async function appelerIA(plat, o, nouveauCode) {
     if (r.status === 503) { o.textContent = "L’IA n’est pas encore activée. La recherche de recettes Jow fonctionne déjà."; return; }
     if (r.status === 401 && !nouveauCode) { const c = prompt("Code de l’application ?"); if (c) { save("codeia", c); return appelerIA(plat, o, c); } o.textContent = "Code nécessaire."; return; }
     if (!r.ok) throw new Error(d.erreur || "erreur " + r.status);
+    if (d.idees && d.idees.length) { afficherIdees(d.idees, o); return; }
     o.textContent = d.texte;
   } catch (e) { o.textContent = "Impossible pour le moment (" + e.message + ")."; }
 }
@@ -396,7 +413,7 @@ $("btnplat").onclick = () => {
 };
 
 // ---------- Version affichée ----------
-const VERSION = "2.7", API_VERSIONS = { "recette.js": "2.0", "menu.js": "2.1" }, DATE_VERSION = "18 déc. 2026";
+const VERSION = "2.8", API_VERSIONS = { "recette.js": "2.0", "menu.js": "2.2" }, DATE_VERSION = "18 déc. 2026";
 $("v").textContent = "v" + VERSION;
 $("vpage").textContent = "Version " + VERSION + " du " + DATE_VERSION;
 (async () => {
