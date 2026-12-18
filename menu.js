@@ -1,7 +1,7 @@
 // Fonction Vercel : idées de menus par IA (Claude) à partir du contenu du congélateur.
 // Désactivée tant que la variable ANTHROPIC_API_KEY n'est pas définie sur Vercel.
 // Variables facultatives : CODE_IA (code demandé dans l'application), CLAUDE_MODEL (modèle utilisé).
-const VERSION = "2.2";
+const VERSION = "2.3";
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -37,7 +37,7 @@ module.exports = async (req, res) => {
       headers: { "x-api-key": cle, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: process.env.CLAUDE_MODEL || "claude-haiku-5-5",
-        max_tokens: plat ? 1800 : 900,
+        max_tokens: plat ? 1800 : 1200,
         system: "Tu es un assistant de cuisine familiale. Tu proposes des idées réalistes à partir des produits disponibles, sans inventer de produit au congélateur.",
         messages: [{ role: "user", content: consigne }]
       })

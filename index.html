@@ -402,7 +402,7 @@ async function appelerIA(plat, o, nouveauCode) {
     if (r.status === 401 && !nouveauCode) { const c = prompt("Code de l’application ?"); if (c) { save("codeia", c); return appelerIA(plat, o, c); } o.textContent = "Code nécessaire."; return; }
     if (!r.ok) throw new Error(d.erreur || "erreur " + r.status);
     if (d.idees && d.idees.length) { afficherIdees(d.idees, o); return; }
-    o.textContent = d.texte;
+    o.textContent = String(d.texte || "").replace(/\*\*/g, "");
   } catch (e) { o.textContent = "Impossible pour le moment (" + e.message + ")."; }
 }
 $("btnia").onclick = () => appelerIA("", $("idees"));
@@ -413,7 +413,7 @@ $("btnplat").onclick = () => {
 };
 
 // ---------- Version affichée ----------
-const VERSION = "2.8", API_VERSIONS = { "recette.js": "2.0", "menu.js": "2.2" }, DATE_VERSION = "18 déc. 2026";
+const VERSION = "2.9", API_VERSIONS = { "recette.js": "2.0", "menu.js": "2.3" }, DATE_VERSION = "18 déc. 2026";
 $("v").textContent = "v" + VERSION;
 $("vpage").textContent = "Version " + VERSION + " du " + DATE_VERSION;
 (async () => {
